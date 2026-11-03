@@ -94,13 +94,13 @@ export const MUDRAS = [
     meaning: 'Releasing tension and held anger.',
     how: 'Make a loose fist, thumb wrapped across the front of your fingers.',
     sound: 'Soft brown noise and a deep, warm tone, like distant surf.',
-    tint: '#c98b7a', dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'across' },
+    tint: '#c98b7a', settle: 0.35, dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'across' },
     layer: { notes: [-24, -17], wave: 'sine', cutoff: 420, gain: 0.26, attack: 3, fx: 'brown' } },
   { id: 'adi', name: 'Adi', english: 'Primordial', key: 'o', hands: 1,
     meaning: 'Quieting the nervous system, returning to the beginning.',
     how: 'Tuck your thumb in toward the base of your little finger, then fold your fingers over it so the thumb is hidden.',
     sound: 'The simplest tone: one low A, breathing in and out.',
-    tint: '#b7a7d9', dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'in' },
+    tint: '#b7a7d9', settle: 0.35, dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'in' },
     layer: { notes: [-24, -12], wave: 'sine', cutoff: 600, gain: 0.34, attack: 3, fx: 'deepbreath' } },
 
   /* ---------- two hands ---------- */
@@ -146,11 +146,15 @@ function features(h) {
 const all = (fs, o) => [...fs].every(f => o[f]);
 
 // is the thumb hidden inside the fist (adi) or wrapped across the front (mushti)?
-function thumbInside(h, n) {
+// returns 'adi' (thumb hidden inside), 'mushti' (thumb wrapped across the front), or null (unclear)
+function fistKind(h, n) {
   const ax = h[17].x - h[5].x, ay = h[17].y - h[5].y, L = ax * ax + ay * ay || 1;
   const across = ((h[4].x - h[5].x) * ax + (h[4].y - h[5].y) * ay) / L;   // 0 = index side, 1 = little-finger side
   const depth = ((h[4].z ?? 0) - ((h[6].z ?? 0) + (h[10].z ?? 0)) / 2) / (D(h[0], h[9]) || 1);   // + = behind the fingers
-  return (across - 0.5) + depth * 1.5 > 0;
+  if ((across - 0.5) + depth * 1.5 > 0) return 'adi';
+  // mushti: the thumb tip has to actually lie across the index/middle fingers, not just hang nearby
+  const onFingers = Math.min(...[6, 7, 10, 11].map(k => n(h[4], h[k]))) < 0.32;
+  return onFingers && across > 0.1 ? 'mushti' : null;
 }
 
 // h: 21 landmarks in pixel space (z in the same scale). Returns { id, contacts } or null.
@@ -162,14 +166,20 @@ export function classifyHand(h) {
 
   // fist: nothing extended and the fingertips curled down to (or below) the knuckle line.
   // A thumb tucked inside (adi) stops the fingers curling tight, so don't demand tight tucks.
-  if (![...F].some(f => ext[f]) && [...F].filter(f => curl[f] < 0.18).length >= 3 && curl.i < 0.25 && curl.m < 0.25)
-    return { id: thumbInside(h, n) ? 'adi' : 'mushti', contacts: [] };
+  // The palm must face the camera (a sideways hand collapses into a fake fist), every fingertip must be
+  // curled to the knuckle line, and the whole hand must be compact.
+  const facing = n(h[5], h[17]) > 0.42;
+  const compact = [8, 12, 16, 20].every(k => n(h[k], h[9]) < 0.8);
+  if (facing && compact && ![...F].some(f => ext[f]) && all(F, fold) && [...F].every(f => curl[f] < 0.15)) {
+    const kind = fistKind(h, n);
+    return kind ? { id: kind, contacts: [] } : null;
+  }
   if (touch.i && touch.m && !tucked.i && !tucked.m && !ext.r && !ext.p) return { id: 'kubera', contacts: [4, 8, 12] };
   if (touch.m && touch.r && !ext.i && n(h[8], h[2]) < 0.55 && ext.p) return { id: 'hridaya', contacts: [4, 12, 16] };
 
   const set = [...F].filter(f => touch[f]);
   if (!set.length) {
-    if ([...F].filter(f => ext[f]).length >= 3 && !fold.i && !fold.m && x.spread < 0.6) {
+    if ([...F].filter(f => ext[f]).length >= 3 && !fold.i && !fold.m && x.spread < 0.6 && n(h[5], h[17]) > 0.35) {
       if (x.dir < -0.6) return { id: 'abhaya', contacts: [] };
       if (x.dir > 0.55) return { id: 'varada', contacts: [] };
     }
@@ -209,49 +219,67 @@ const FOLD = { i: [37, 76], m: [47, 74], r: [57, 75], p: [65, 78] };
 const rad = d => d * Math.PI / 180;
 const P = p => p.map(v => v.toFixed(1)).join(',');
 
-function handSVG(s, color) {
-  const out = [], dots = [];
+const lerp = (a, b, t) => a + (b - a) * t, L2 = (p, q, t) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+// numeric pose for a hand spec, so any two poses can be blended
+function pose(s) {
+  const fingers = {}, touching = [...F].filter(f => s[f] === 'touch');
   let thumbTip = [13, 63];
-  const touching = [...F].filter(f => s[f] === 'touch');
   for (const f of F) {
     const mcp = MCP[f], st = s[f] || 'ext', dir = s.together ? DIR[f] * 0.25 : DIR[f];
-    if (st === 'ext') out.push(`M${P(mcp)} L${P([mcp[0] + LEN[f] * Math.sin(rad(dir)), mcp[1] - LEN[f] * Math.cos(rad(dir))])}`);
-    else if (st === 'touch') out.push(`M${P(mcp)} Q${P([mcp[0] + LEN[f] * 0.75 * Math.sin(rad(dir)) - 4, mcp[1] - LEN[f] * 0.75])} ${P(MEET[f])}`);
-    else {   // fold / under: curl into the palm
-      out.push(`M${P(mcp)} Q${P([mcp[0] + 8, mcp[1] - 14])} ${P(FOLD[f])}`);
-      if (st === 'under') thumbTip = [FOLD[f][0] - 3, FOLD[f][1] - 4];
-    }
+    let ctrl, tip;
+    if (st === 'ext') { tip = [mcp[0] + LEN[f] * Math.sin(rad(dir)), mcp[1] - LEN[f] * Math.cos(rad(dir))]; ctrl = L2(mcp, tip, 0.5); }
+    else if (st === 'touch') { ctrl = [mcp[0] + LEN[f] * 0.75 * Math.sin(rad(dir)) - 4, mcp[1] - LEN[f] * 0.75]; tip = MEET[f]; }
+    else { ctrl = [mcp[0] + 8, mcp[1] - 14]; tip = FOLD[f]; if (st === 'under') thumbTip = [FOLD[f][0] - 3, FOLD[f][1] - 4]; }
+    fingers[f] = { ctrl, tip };
   }
-  if (touching.length) {
-    const pts = touching.map(f => MEET[f]);
-    thumbTip = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length];
-  }
+  if (touching.length) { const pts = touching.map(f => MEET[f]); thumbTip = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length]; }
   if (s.thumb === 'in') thumbTip = [50, 82];
   if (s.thumb === 'across') thumbTip = [60, 72];
-  if (touching.length || s.thumb === 'over') dots.push(thumbTip);
-  const thumb = `M${P([33, 94])} L${P([24, 81])} Q${P(s.thumb === 'across' || s.thumb === 'in' ? [30, 70] : [14, 72])} ${P(thumbTip)}`;
-  const fingers = out.map(d => `<path d="${d}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>`).join('');
-  const thumbEl = `<path d="${thumb}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>`;
+  return { fingers, thumbTip, thumbCtrl: s.thumb === 'across' || s.thumb === 'in' ? [30, 70] : [14, 72], dot: touching.length > 0 || s.thumb === 'over' };
+}
+const OPEN = pose({});
+
+// t = 0: relaxed open hand, t = 1: the mudra
+function handSVG(s, color, t = 1) {
+  const B = pose(s), seg = [];
+  const stroke = d => `<path d="${d}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>`;
+  for (const f of F) {
+    const c = L2(OPEN.fingers[f].ctrl, B.fingers[f].ctrl, t), e = L2(OPEN.fingers[f].tip, B.fingers[f].tip, t);
+    seg.push(stroke(`M${P(MCP[f])} Q${P(c)} ${P(e)}`));
+  }
+  const tc = L2(OPEN.thumbCtrl, B.thumbCtrl, t), tt = L2(OPEN.thumbTip, B.thumbTip, t);
+  const thumbEl = stroke(`M${P([33, 94])} L${P([24, 81])} Q${P(tc)} ${P(tt)}`);
   const palm = `<path d="M40 114 L33 94 L34 64 L48 57 L70 66 L66 114 Z" fill="${color}" opacity=".35"/>`;
-  return `${palm}${s.thumb === 'in' ? thumbEl + fingers : fingers + thumbEl}${dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.5" class="glow"/>`).join('')}`;
+  const dot = B.dot ? `<circle cx="${tt[0].toFixed(1)}" cy="${tt[1].toFixed(1)}" r="4.5" class="glow" opacity="${clamp01((t - 0.75) / 0.25).toFixed(2)}"/>` : '';
+  const fingers = seg.join('');
+  return `${palm}${s.thumb === 'in' && t > 0.5 ? thumbEl + fingers : fingers + thumbEl}${dot}`;
 }
 
-export function diagram(m, color = 'currentColor') {
-  if (m.id === 'anjali') {
-    return `<svg viewBox="0 0 100 120" class="dia" aria-hidden="true">
-      <path d="M50 14 C40 24 34 52 36 82 L38 112 L50 112 Z" fill="${color}" opacity=".85"/>
-      <path d="M50 14 C60 24 66 52 64 82 L62 112 L50 112 Z" fill="${color}" opacity=".6"/>
-      <path d="M50 16 L50 110" stroke="var(--bg)" stroke-width="1.5"/>
-      <circle cx="50" cy="16" r="4" class="glow"/></svg>`;
+export function diagramBox(m) {
+  if (m.id === 'anjali') return { box: '0 0 100 120', cls: 'dia' };
+  if (m.two) return { box: '14 -4 172 140', cls: 'dia two' };
+  return { box: '0 0 100 130', cls: 'dia' };
+}
+export function diagramInner(m, color = 'currentColor', t = 1) {
+  if (m.id === 'anjali') {   // two palms slide in and meet
+    const o = (1 - t) * 14, r = (1 - t) * 14;
+    return `<g transform="translate(${-o} 0) rotate(${-r} 50 112)"><path d="M50 14 C40 24 34 52 36 82 L38 112 L50 112 Z" fill="${color}" opacity=".85"/></g>
+      <g transform="translate(${o} 0) rotate(${r} 50 112)"><path d="M50 14 C60 24 66 52 64 82 L62 112 L50 112 Z" fill="${color}" opacity=".6"/></g>
+      <path d="M50 16 L50 110" stroke="var(--bg)" stroke-width="1.5" opacity="${t.toFixed(2)}"/>
+      <circle cx="50" cy="16" r="4" class="glow" opacity="${clamp01((t - 0.75) / 0.25).toFixed(2)}"/>`;
   }
-  if (m.two) {
+  if (m.two) {   // two hands drift together
     const { spec, ang, gap } = m.two, flip = spec.flip ? ' rotate(180 52 70)' : '';
-    const one = handSVG(spec, color);
-    // right hand pivots on its wrist; left hand is its mirror
-    return `<svg viewBox="14 -4 172 140" class="dia two" aria-hidden="true">
-      <g transform="translate(${48 + gap / 2} 0) rotate(${ang} 52 114)${flip}">${one}</g>
-      <g transform="translate(${152 - gap / 2} 0) scale(-1 1) rotate(${ang} 52 114)${flip}" opacity=".8">${one}</g></svg>`;
+    const a = lerp(ang + 14, ang, t), g = lerp(gap + 40, gap, t), one = handSVG(spec, color, t);
+    return `<g transform="translate(${48 + g / 2} 0) rotate(${a} 52 114)${flip}">${one}</g>
+      <g transform="translate(${152 - g / 2} 0) scale(-1 1) rotate(${a} 52 114)${flip}" opacity=".8">${one}</g>`;
   }
-  const flip = m.dia.flip ? ' transform="rotate(180 52 70)"' : '';
-  return `<svg viewBox="0 0 100 130" class="dia" aria-hidden="true"><g${flip}>${handSVG(m.dia, color)}</g></svg>`;
+  const rot = m.dia.flip ? ` transform="rotate(${(180 * t).toFixed(1)} 52 70)"` : '';
+  return `<g${rot}>${handSVG(m.dia, color, t)}</g>`;
+}
+export function diagram(m, color = 'currentColor') {
+  const { box, cls } = diagramBox(m);
+  return `<svg viewBox="${box}" class="${cls}" aria-hidden="true">${diagramInner(m, color, 1)}</svg>`;
 }

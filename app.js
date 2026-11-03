@@ -1,4 +1,4 @@
-import { MUDRAS, BASE_DRONE, classifyHand, classifyPair, handsJoined, diagram } from './mudras.js';
+import { MUDRAS, BASE_DRONE, classifyHand, classifyPair, handsJoined, diagram, diagramInner } from './mudras.js';
 import { Drone } from './audio.js';
 
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -52,6 +52,23 @@ function toggle(id, on = !drone.has(id)) {
   if (on) drone.add(id, byId[id].layer); else drone.remove(id);
   refresh();
 }
+// hovering a card plays its hand forming the mudra: open hand, brief pause, then ease into place
+const playing = new WeakMap();
+function playDiagram(c) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const m = byId[c.dataset.id], svg = c.querySelector('svg.dia'), run = (playing.get(svg) || 0) + 1, t0 = performance.now();
+  playing.set(svg, run);
+  const step = now => {
+    if (playing.get(svg) !== run) return;
+    const p = Math.max(0, Math.min(1, (now - t0 - 150) / 900));
+    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    svg.innerHTML = diagramInner(m, 'currentColor', e);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+$('cards').addEventListener('pointerover', e => { const c = e.target.closest('.card'); if (c && !c.contains(e.relatedTarget)) playDiagram(c); });
+$('cards').addEventListener('focusin', e => { const c = e.target.closest('.card'); if (c && !c.contains(e.relatedTarget)) playDiagram(c); });
 $('cards').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) toggle(c.dataset.id); });
 document.addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const m = MUDRAS.find(m => m.key === e.key.toLowerCase()); if (m) toggle(m.id); });
 $('clear').addEventListener('click', () => { MUDRAS.forEach(m => drone.remove(m.id)); refresh(); });
@@ -182,7 +199,7 @@ function updateTracks(hands, sides, dt) {
 function settle(t, r, dt) {
   const id = r ? r.id : null;
   if (id === t.cand) t.candT += dt; else { t.cand = id; t.candT = 0; }
-  if (t.cand !== t.label && t.candT >= (t.cand ? 0.12 : 0.3)) t.label = t.cand;
+  if (t.cand !== t.label && t.candT >= (t.cand ? byId[t.cand]?.settle ?? 0.12 : 0.3)) t.label = t.cand;
   if (r && r.id === t.label) t.contacts = r.contacts || [];
 }
 

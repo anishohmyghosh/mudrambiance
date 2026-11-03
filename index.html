@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mudrambiance</title>
+<meta name="description" content="Hold hand mudras in front of your webcam to layer chords onto a 432 Hz meditative drone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Manrope:wght@400;500;700&display=swap">
+<style>
+/* Layout: candlelit stage (camera + glowing hand) on the left, a scroll of mudra cards on the right. Single dark theme by design. */
+:root {
+  --bg: #12101c; --bg2: #1b1829; --line: #2e2a42; --ink: #ece6f6; --muted: #9a93b2; --gold: #e9b95f;
+  --f-display: "Marcellus", "Trajan Pro", Georgia, serif;
+  --f-body: "Manrope", system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5; overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 400; margin: 0; line-height: 1.1; }
+p { margin: 0; }
+
+.app { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+@media (max-width: 900px) { body { overflow: auto; } .app { height: auto; grid-template-columns: 1fr; } .stage { height: 60vh; } }
+
+.stage { position: relative; overflow: hidden; background: radial-gradient(ellipse at 50% 60%, #2a2140 0%, var(--bg) 70%); }
+.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); filter: brightness(.38) saturate(.4) contrast(1.05); }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.status { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; font-family: var(--f-display); font-size: 1.25rem; letter-spacing: .02em; text-align: center; text-shadow: 0 2px 18px #000; padding: 0 16px; width: max-content; max-width: 90%; }
+.status small { display: block; font-family: var(--f-body); font-size: .85rem; color: var(--muted); letter-spacing: 0; }
+.playing { position: absolute; top: 20px; left: 22px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 70%; }
+.playing span { animation: chipIn .45s cubic-bezier(.2,.8,.3,1) both; font-size: .78rem; padding: 3px 10px; border-radius: 999px; background: rgba(18,16,28,.6); border: 1px solid var(--c); color: var(--ink); backdrop-filter: blur(4px); }
+
+.playing span.out { animation: chipOut .35s ease forwards; }
+@keyframes chipIn { from { opacity: 0; transform: translateY(-6px) scale(.92); } }
+@keyframes chipOut { to { opacity: 0; transform: scale(.92); } }
+.status { transition: opacity .22s ease, transform .22s ease; }
+.status.fade { opacity: 0; transform: translateY(4px); }
+.card .bar i { transition: width .18s linear; }
+@media (prefers-reduced-motion: reduce) { .playing span, .playing span.out { animation-duration: .01s; } }
+.intro { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; }
+.intro > div { display: grid; gap: 18px; justify-items: center; max-width: 520px; }
+.intro h1 { font-size: clamp(2.4rem, 7vw, 4.6rem); letter-spacing: .06em; }
+.intro p { color: var(--muted); font-size: 1.05rem; }
+.om { width: 92px; height: 92px; border-radius: 50%; border: 1px solid var(--gold); display: grid; place-items: center; color: var(--gold); font-size: 2.6rem; font-family: var(--f-display); box-shadow: 0 0 60px rgba(233,185,95,.25); }
+.begin { background: var(--gold); color: #1a1408; border: 0; border-radius: 999px; padding: 13px 30px; font-weight: 700; letter-spacing: .03em; }
+.fine { font-size: .82rem !important; }
+
+.panel { background: var(--bg2); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.controls { padding: 18px 20px 14px; display: grid; gap: 12px; border-bottom: 1px solid var(--line); }
+.controls h2 { font-size: 1.6rem; letter-spacing: .06em; }
+.row { display: flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--muted); }
+.row label { width: 64px; }
+.row input[type=range] { flex: 1; accent-color: var(--gold); }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: none; border-radius: 999px; padding: 4px 14px; color: var(--muted); font-size: .85rem; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.link { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: .82rem; color: var(--muted); margin-left: auto; }
+.hint { font-size: .8rem; color: var(--muted); }
+.link.play { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.link.play svg { width: 11px; height: 11px; fill: currentColor; }
+.link.play[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.link:disabled { opacity: .4; cursor: default; }
+
+.cards { overflow-y: auto; padding: 14px 14px 30px; display: grid; gap: 10px; align-content: start; }
+.card { position: relative; display: grid; grid-template-columns: 74px 1fr; gap: 14px; padding: 12px 14px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.015); text-align: left; transition: border-color .4s, background .4s; }
+.card.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 9%, transparent); }
+.dia { width: 74px; height: auto; color: var(--c); }
+.dia.two { width: 74px; }
+.group { margin: 10px 4px 0; font-family: var(--f-display); font-weight: 400; font-size: .95rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.dia .glow { fill: #fff; filter: drop-shadow(0 0 4px var(--c)); }
+.card h3 { font-size: 1.25rem; display: flex; align-items: baseline; gap: 8px; }
+.card h3 small { font-family: var(--f-body); font-size: .78rem; color: var(--c); letter-spacing: .04em; text-transform: uppercase; }
+.card .mean { font-size: .9rem; }
+.card .how { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+.card .snd { font-size: .8rem; color: var(--muted); margin-top: 4px; font-style: italic; }
+.card .key { position: absolute; top: 10px; right: 12px; font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.card .bar { grid-column: span 2; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.card .bar i { display: block; height: 100%; width: 0; background: var(--c); }
+.card.on .bar i { width: 100% !important; animation: breathe 6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .card.on .bar i { animation: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="stage" aria-label="Camera">
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="playing" id="playing" aria-live="polite"></div>
+    <p class="status" id="status" hidden></p>
+    <div class="intro" id="intro">
+      <div>
+        <div class="om" aria-hidden="true">ॐ</div>
+        <h1>Mudrambiance</h1>
+        <p>A 432 Hz drone that listens to your hands. Hold a mudra in front of the camera and its chord slowly joins the sound. Each layer is tuned to what the gesture means.</p>
+        <button type="button" class="begin" id="begin">Begin</button>
+        <p class="fine">Headphones recommended. Your camera feed stays on this device.</p>
+      </div>
+    </div>
+  </section>
+  <aside class="panel">
+    <div class="controls">
+      <h2>Mudras</h2>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Mode">
+          <button type="button" data-mode="hold" aria-pressed="true">Live</button>
+          <button type="button" data-mode="build" aria-pressed="false">Build</button>
+        </div>
+        <button type="button" class="link play" id="pauseBtn" aria-pressed="false" disabled title="Pause or play (space)">
+          <svg class="ic-pause" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2" width="2.4" height="8" rx="1"/><rect x="7.1" y="2" width="2.4" height="8" rx="1"/></svg>
+          <svg class="ic-play" viewBox="0 0 12 12" aria-hidden="true" hidden><path d="M3.5 2.2v7.6a.6.6 0 0 0 .9.5l6-3.8a.6.6 0 0 0 0-1L4.4 1.7a.6.6 0 0 0-.9.5z"/></svg>
+          <span>Pause</span></button>
+        <button type="button" class="link" id="clear" style="margin-left:0">Clear layers</button>
+      </div>
+      <p class="hint" id="modeHint">Live: layers play only while you hold the mudra, and fade when you release.</p>
+      <div class="row"><label for="droneVol">Drone</label><input type="range" id="droneVol" min="0" max="1" step="0.01" value="0.8"></div>
+      <div class="row"><label for="masterVol">Volume</label><input type="range" id="masterVol" min="0" max="1" step="0.01" value="0.8"></div>
+      <p class="hint">Raise your hands to brighten the sound, lower them to soften it. Each card's key toggles its layer.</p>
+    </div>
+    <div class="cards" id="cards"></div>
+  </aside>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

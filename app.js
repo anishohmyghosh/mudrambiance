@@ -52,23 +52,43 @@ function toggle(id, on = !drone.has(id)) {
   if (on) drone.add(id, byId[id].layer); else drone.remove(id);
   refresh();
 }
-// hovering a card plays its hand forming the mudra: open hand, brief pause, then ease into place
-const playing = new WeakMap();
-function playDiagram(c) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const m = byId[c.dataset.id], svg = c.querySelector('svg.dia'), run = (playing.get(svg) || 0) + 1, t0 = performance.now();
-  playing.set(svg, run);
-  const step = now => {
-    if (playing.get(svg) !== run) return;
-    const p = Math.max(0, Math.min(1, (now - t0 - 150) / 900));
-    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-    svg.innerHTML = diagramInner(m, 'currentColor', e);
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
+// hovering a card loops its hand: closed → open → close again, for as long as you hover.
+// It always moves on from wherever it currently is, so nothing ever jumps.
+const CYCLE = 3600;
+const ss = x => x * x * (3 - 2 * x);
+const invSS = y => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (ss(mid) < y) lo = mid; else hi = mid; } return (lo + hi) / 2; };
+const OPEN_END = 0.28, OPEN_HOLD = 0.40, CLOSE_END = 0.74;
+function loopT(p) {   // p: 0..1 through one cycle
+  if (p < OPEN_END) return 1 - ss(p / OPEN_END);                         // open
+  if (p < OPEN_HOLD) return 0;                                           // rest open
+  if (p < CLOSE_END) return ss((p - OPEN_HOLD) / (CLOSE_END - OPEN_HOLD)); // close into the mudra
+  return 1;                                                              // rest closed
 }
-$('cards').addEventListener('pointerover', e => { const c = e.target.closest('.card'); if (c && !c.contains(e.relatedTarget)) playDiagram(c); });
-$('cards').addEventListener('focusin', e => { const c = e.target.closest('.card'); if (c && !c.contains(e.relatedTarget)) playDiagram(c); });
+const anims = new Map();   // svg -> { m, t, hover, t0 }
+let animRaf = 0, animLast = 0;
+function animTick(now) {
+  const dt = Math.min(0.05, (now - animLast) / 1000); animLast = now;
+  anims.forEach((a, svg) => {
+    let t;
+    if (a.hover) t = loopT(((now - a.t0) % CYCLE) / CYCLE);
+    else { t = a.t + (1 - a.t) * (1 - Math.exp(-6 * dt)); if (1 - t < 0.002) t = 1; }   // settle back into the mudra
+    if (t !== a.t) { a.t = t; svg.innerHTML = diagramInner(a.m, 'currentColor', t); }
+    if (!a.hover && t === 1) anims.delete(svg);
+  });
+  animRaf = anims.size ? requestAnimationFrame(animTick) : 0;
+}
+function hoverCard(c, on) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const svg = c.querySelector('svg.dia'), a = anims.get(svg) || { m: byId[c.dataset.id], t: 1 };
+  if (on && !a.hover) a.t0 = performance.now() - invSS(1 - a.t) * OPEN_END * CYCLE;   // start the loop at the current pose
+  a.hover = on; anims.set(svg, a);
+  if (!animRaf) { animLast = performance.now(); animRaf = requestAnimationFrame(animTick); }
+}
+const cardOf = (e, rel) => { const c = e.target.closest('.card'); return c && !c.contains(rel) ? c : null; };
+$('cards').addEventListener('pointerover', e => { const c = cardOf(e, e.relatedTarget); if (c) hoverCard(c, true); });
+$('cards').addEventListener('pointerout', e => { const c = cardOf(e, e.relatedTarget); if (c && c !== document.activeElement) hoverCard(c, false); });
+$('cards').addEventListener('focusin', e => { const c = cardOf(e, e.relatedTarget); if (c) hoverCard(c, true); });
+$('cards').addEventListener('focusout', e => { const c = cardOf(e, e.relatedTarget); if (c && !c.matches(':hover')) hoverCard(c, false); });
 $('cards').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) toggle(c.dataset.id); });
 document.addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const m = MUDRAS.find(m => m.key === e.key.toLowerCase()); if (m) toggle(m.id); });
 $('clear').addEventListener('click', () => { MUDRAS.forEach(m => drone.remove(m.id)); refresh(); });

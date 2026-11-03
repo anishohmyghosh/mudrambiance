@@ -259,6 +259,7 @@ function handSVG(s, color, t = 1) {
 
 export function diagramBox(m) {
   if (m.id === 'anjali') return { box: '0 0 100 120', cls: 'dia' };
+  if (m.id === 'hakini') return { box: '0 0 120 130', cls: 'dia' };
   if (m.two) return { box: '14 -4 172 140', cls: 'dia two' };
   return { box: '0 0 100 130', cls: 'dia' };
 }
@@ -269,6 +270,32 @@ export function diagramInner(m, color = 'currentColor', t = 1) {
       <g transform="translate(${o} 0) rotate(${r} 50 112)"><path d="M50 14 C60 24 66 52 64 82 L62 112 L50 112 Z" fill="${color}" opacity=".6"/></g>
       <path d="M50 16 L50 110" stroke="var(--bg)" stroke-width="1.5" opacity="${t.toFixed(2)}"/>
       <circle cx="50" cy="16" r="4" class="glow" opacity="${clamp01((t - 0.75) / 0.25).toFixed(2)}"/>`;
+  }
+  if (m.id === 'hakini') {   // palms apart, every fingertip arches in to meet its partner at the centre
+    const sw = 5.5;
+    const stroke = (d, op = 1) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" opacity="${op}"/>`;
+    // left hand: base on the palm, open tip straight up, closed tip on the centre line (x = 60)
+    const F5 = [
+      { b: [27, 68], len: 34, ty: 25 },   // index: outermost, highest arch
+      { b: [33, 65], len: 38, ty: 36 },
+      { b: [39, 66], len: 34, ty: 47 },
+      { b: [44, 70], len: 27, ty: 58 },   // little: innermost, lowest arch
+    ];
+    const hand = (op) => {
+      const shift = (1 - t) * -9;
+      let g = `<g transform="translate(${shift.toFixed(1)} 0)" opacity="${op}">`;
+      g += `<path d="M24 120 L19 94 L23 71 L44 66 L50 76 L48 120 Z" fill="${color}" opacity=".35"/>`;
+      F5.forEach(({ b, len, ty }) => {
+        const oTip = [b[0] - 2, b[1] - len], oCtl = [b[0] - 1, b[1] - len / 2];
+        const cTip = [60 - shift, ty], cCtl = [b[0] + (60 - b[0]) * 0.15, ty - 10];
+        g += stroke(`M${P(b)} Q${P(L2(oCtl, cCtl, t))} ${P(L2(oTip, cTip, t))}`);
+      });
+      const tb = [46, 98], tO = [53, 84], tC = [60 - shift, 86];
+      g += stroke(`M${P(tb)} Q${P(L2([50, 90], [54, 88], t))} ${P(L2(tO, tC, t))}`);
+      return g + '</g>';
+    };
+    const dots = [25, 36, 47, 58, 86].map(y => `<circle cx="60" cy="${y}" r="3.6" class="glow" opacity="${clamp01((t - 0.8) / 0.2).toFixed(2)}"/>`).join('');
+    return `${hand(1)}<g transform="translate(120 0) scale(-1 1)">${hand(0.8)}</g>${dots}`;
   }
   if (m.two) {   // two hands drift together
     const { spec, ang, gap } = m.two, flip = spec.flip ? ' rotate(180 52 70)' : '';

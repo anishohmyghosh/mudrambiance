@@ -94,13 +94,13 @@ export const MUDRAS = [
     meaning: 'Releasing tension and held anger.',
     how: 'Make a loose fist, thumb wrapped across the front of your fingers.',
     sound: 'Soft brown noise and a deep, warm tone, like distant surf.',
-    tint: '#c98b7a', settle: 0.35, dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'across' },
+    tint: '#c98b7a', settle: 0.35, dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'across', seq: 'fingersFirst' },
     layer: { notes: [-24, -17], wave: 'sine', cutoff: 420, gain: 0.26, attack: 3, fx: 'brown' } },
   { id: 'adi', name: 'Adi', english: 'Primordial', key: 'o', hands: 1,
     meaning: 'Quieting the nervous system, returning to the beginning.',
     how: 'Tuck your thumb in toward the base of your little finger, then fold your fingers over it so the thumb is hidden.',
     sound: 'The simplest tone: one low A, breathing in and out.',
-    tint: '#b7a7d9', settle: 0.35, dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'in' },
+    tint: '#b7a7d9', settle: 0.35, dia: { i: 'fold', m: 'fold', r: 'fold', p: 'fold', thumb: 'in', seq: 'thumbFirst' },
     layer: { notes: [-24, -12], wave: 'sine', cutoff: 600, gain: 0.34, attack: 3, fx: 'deepbreath' } },
 
   /* ---------- two hands ---------- */
@@ -243,18 +243,22 @@ const OPEN = pose({});
 
 // t = 0: relaxed open hand, t = 1: the mudra
 function handSVG(s, color, t = 1) {
-  const B = pose(s), seg = [];
+  const B = pose(s), seg = [], sm = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+  // some mudras move in two stages so they read differently (adi: thumb tucks first; mushti: fingers curl first)
+  let tf = t, tth = t;
+  if (s.seq === 'thumbFirst') { tth = sm(t / 0.55); tf = sm((t - 0.4) / 0.6); }
+  if (s.seq === 'fingersFirst') { tf = sm(t / 0.55); tth = sm((t - 0.45) / 0.55); }
   const stroke = d => `<path d="${d}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>`;
   for (const f of F) {
-    const c = L2(OPEN.fingers[f].ctrl, B.fingers[f].ctrl, t), e = L2(OPEN.fingers[f].tip, B.fingers[f].tip, t);
+    const c = L2(OPEN.fingers[f].ctrl, B.fingers[f].ctrl, tf), e = L2(OPEN.fingers[f].tip, B.fingers[f].tip, tf);
     seg.push(stroke(`M${P(MCP[f])} Q${P(c)} ${P(e)}`));
   }
-  const tc = L2(OPEN.thumbCtrl, B.thumbCtrl, t), tt = L2(OPEN.thumbTip, B.thumbTip, t);
+  const tc = L2(OPEN.thumbCtrl, B.thumbCtrl, tth), tt = L2(OPEN.thumbTip, B.thumbTip, tth);
   const thumbEl = stroke(`M${P([33, 94])} L${P([24, 81])} Q${P(tc)} ${P(tt)}`);
   const palm = `<path d="M40 114 L33 94 L34 64 L48 57 L70 66 L66 114 Z" fill="${color}" opacity=".35"/>`;
   const dot = B.dot ? `<circle cx="${tt[0].toFixed(1)}" cy="${tt[1].toFixed(1)}" r="4.5" class="glow" opacity="${clamp01((t - 0.75) / 0.25).toFixed(2)}"/>` : '';
   const fingers = seg.join('');
-  return `${palm}${s.thumb === 'in' && t > 0.5 ? thumbEl + fingers : fingers + thumbEl}${dot}`;
+  return `${palm}${s.thumb === 'in' ? thumbEl + fingers : fingers + thumbEl}${dot}`;
 }
 
 export function diagramBox(m) {
